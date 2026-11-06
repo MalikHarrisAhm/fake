@@ -216,15 +216,22 @@ plot.simulation_components <- function(x, ...) {
 
 #' @export
 plot.simulation_regression <- function(x, ...) {
-  mygraph <- igraph::graph_from_adjacency_matrix(x$adjacency, mode = "undirected")
+  # Graph linking each outcome to its true predictors (from theta)
+  theta <- as.matrix(x$theta)
+  nodes <- c(colnames(theta), rownames(theta))
+  adjacency <- matrix(0,
+    nrow = length(nodes), ncol = length(nodes),
+    dimnames = list(nodes, nodes)
+  )
+  adjacency[colnames(theta), rownames(theta)] <- t(theta)
+  adjacency[rownames(theta), colnames(theta)] <- theta
+  mygraph <- igraph::graph_from_adjacency_matrix(adjacency, mode = "undirected")
 
   # Formatting vertices
-  mydegrees <- igraph::degree(mygraph)
   igraph::V(mygraph)$size <- 10
   igraph::V(mygraph)$color <- c(
-    rep("red", ncol(x$ydata)),
-    rep("orange", ncol(x$zdata)),
-    rep("skyblue", ncol(x$xdata))
+    rep("red", ncol(theta)),
+    rep("skyblue", nrow(theta))
   )
   igraph::V(mygraph)$frame.color <- igraph::V(mygraph)$color
   igraph::V(mygraph)$label.family <- "sans"
@@ -236,6 +243,8 @@ plot.simulation_regression <- function(x, ...) {
   igraph::E(mygraph)$width <- 0.5
 
   igraph::plot.igraph(mygraph, ...)
+
+  return(invisible(mygraph))
 }
 
 
