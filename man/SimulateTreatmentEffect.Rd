@@ -209,6 +209,7 @@ Other simulation functions:
 \code{\link[=SimulateCorrelation]{SimulateCorrelation()}},
 \code{\link[=SimulateGraphical]{SimulateGraphical()}},
 \code{\link[=SimulateRegression]{SimulateRegression()}},
-\code{\link[=SimulateStructural]{SimulateStructural()}}
+\code{\link[=SimulateStructural]{SimulateStructural()}},
+\code{\link[=SimulateSurvival]{SimulateSurvival()}}
 }
 \concept{simulation functions}

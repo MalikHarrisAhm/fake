@@ -165,6 +165,8 @@ Other simulation functions:
 \code{\link{SimulateComponents}()},
 \code{\link{SimulateCorrelation}()},
 \code{\link{SimulateGraphical}()},
-\code{\link{SimulateRegression}()}
+\code{\link{SimulateRegression}()},
+\code{\link{SimulateSurvival}()},
+\code{\link{SimulateTreatmentEffect}()}
 }
 \concept{simulation functions}

@@ -109,6 +109,8 @@ Other simulation functions:
 \code{\link{SimulateCorrelation}()},
 \code{\link{SimulateGraphical}()},
 \code{\link{SimulateRegression}()},
-\code{\link{SimulateStructural}()}
+\code{\link{SimulateStructural}()},
+\code{\link{SimulateSurvival}()},
+\code{\link{SimulateTreatmentEffect}()}
 }
 \concept{simulation functions}
