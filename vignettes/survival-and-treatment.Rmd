@@ -1,0 +1,226 @@
+---
+title: "Simulating survival times and treatment effects"
+output: rmarkdown::html_vignette
+bibliography: references.bib
+link-citations: true
+vignette: >
+  %\VignetteIndexEntry{Simulating survival times and treatment effects}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 4.2, fig.align = "center")
+```
+
+## Introduction
+
+The point of `fake` is to simulate data where the truth is known, so that methods can be judged on how well they recover it. This vignette introduces two simulators for outcomes that `fake` did not cover before: `SimulateSurvival()` for time-to-event outcomes, and `SimulateTreatmentEffect()` for the effect of a treatment. Both work like `SimulateRegression()`. The predictors are simulated or provided by the user, a share of them are true predictors, their effects are drawn at random, and the output returns the truth next to the data.
+
+For each simulator we describe how the data are generated, go through the main arguments, and check that the simulated data match what was asked for. We also compare a standard method with the truth, which is how the simulators are meant to be used. Comparing methods on simulated data with known effects is a common way to benchmark them, for example in causal inference [@dorie2019].
+
+```{r setup}
+library(fake)
+library(survival)
+```
+
+## Simulating survival data
+
+### How event times are generated
+
+`SimulateSurvival()` uses a Cox proportional hazards model [@cox1972]. The hazard of a person with predictors $x$ is $h(t \mid x) = h_0(t) \exp(x \beta)$, where $h_0(t)$ is the baseline hazard and $\beta$ holds the log hazard ratios. Three baselines are available: `"exponential"`, with a constant hazard $\lambda$; `"weibull"`, with $h_0(t) = \lambda \rho t^{\rho - 1}$, which rises over time when $\rho > 1$; and `"gompertz"`, with $h_0(t) = \lambda e^{\alpha t}$, which rises exponentially, as mortality does with age.
+
+Event times are drawn by inversion [@bender2005]. Each person gets a uniform draw $U$, and $-\log U$ is the cumulative hazard at which their event happens. Solving the baseline cumulative hazard for time gives the event time. For a Weibull baseline this is $T = \{-\log U / (\lambda e^{x \beta})\}^{1 / \rho}$.
+
+### A first simulation
+
+Here the baseline is a Weibull with a rising hazard, and 30% of people are censored.
+
+```{r}
+set.seed(1)
+simul <- SimulateSurvival(n = 500, pk = 10, baseline = "weibull", rho = 1.5, censoring = 0.3)
+head(cbind(time = simul$time, status = simul$status))
+```
+
+`time` is the time we observe, and `status` is 1 for an event and 0 for a censored person. In this run the true predictors are `r paste(colnames(simul$xdata)[as.vector(simul$theta) == 1], collapse = ", ")`, and `r round(100 * mean(simul$status == 0))`% of people are censored, as asked.
+
+### Checking the effects with a Cox model
+
+The true log hazard ratios are in `beta`. A Cox model fitted to the simulated data should give estimates close to them, with the variables that have no effect close to zero.
+
+```{r}
+fit <- coxph(Surv(simul$time, simul$status) ~ simul$xdata)
+round(cbind(true = simul$beta[, 1], estimate = coef(fit)), 2)
+```
+
+```{r, fig.cap = "Cox model estimates against the true log hazard ratios. The dashed line is where they would be equal.", fig.alt = "Scatter plot of estimated against true log hazard ratios"}
+plot(simul$beta[, 1], coef(fit), pch = 19, xlab = "True log hazard ratio", ylab = "Cox model estimate")
+abline(a = 0, b = 1, lty = 2)
+```
+
+### Censoring and the end of follow-up
+
+`censoring` sets the share of censored people. Censoring times are exponential, and `uniroot()` finds the censoring rate that gives the target share. `follow_up` adds an end of study: anyone still event-free at that time is censored. The two can be combined. Censoring at the end of follow-up is counted first, and if it is already above the target, the function stops with an error.
+
+```{r}
+set.seed(2)
+simul <- SimulateSurvival(n = 400, pk = 10, censoring = 0.4, follow_up = 15)
+c(censored = mean(simul$status == 0), longest_time = max(simul$time), censoring_rate = simul$censoring_rate)
+```
+
+### Interval censoring with visits
+
+In many studies people are only checked at visits, so an event is only known to have happened between two visits. `visits` gives the time between visits and turns the same data into interval-censored data: the event lies between `left` and `right`, and `right` is `Inf` for people who are censored.
+
+```{r}
+set.seed(3)
+simul <- SimulateSurvival(n = 400, pk = 10, censoring = 0.3, visits = 1)
+head(cbind(true = simul$event_time, left = simul$left, right = simul$right))
+```
+
+### Setting the incidence
+
+Instead of choosing `lambda`, we can set `incidence`, the share of people expected to have the event by the end of follow-up, and the baseline rate is found to match it. This needs a finite `follow_up`.
+
+```{r}
+set.seed(4)
+simul <- SimulateSurvival(n = 3000, pk = 10, incidence = 0.1, follow_up = 10)
+c(lambda = simul$lambda, share_with_event = mean(simul$status))
+```
+
+The incidence target is met on average. The share in a single sample, here `r round(100 * mean(simul$status), 1)`%, varies around it because the event times are random.
+
+### Survival by true risk
+
+The linear predictor $x \beta$ of each person is returned as `lp`. Splitting people into thirds of it shows how well the true predictors separate them: the further apart the Kaplan-Meier curves are, the stronger the predictors.
+
+```{r, fig.cap = "Kaplan-Meier curves for thirds of the true risk score. Tick marks show censored people.", fig.alt = "Three Kaplan-Meier curves for low, middle and high true risk"}
+set.seed(5)
+simul <- SimulateSurvival(n = 1000, pk = 10, censoring = 0.3)
+lp <- as.vector(simul$lp)
+risk <- cut(lp, quantile(lp, c(0, 1 / 3, 2 / 3, 1)), include.lowest = TRUE, labels = c("Low", "Middle", "High"))
+colours <- c("#1b9e77", "#7570b3", "#d95f02")
+km <- survfit(Surv(simul$time, simul$status) ~ risk)
+plot(km, col = colours, lwd = 2, mark.time = TRUE, xlab = "Time", ylab = "Survival probability")
+legend("topright", legend = levels(risk), col = colours, lwd = 2, title = "True risk", bty = "n")
+```
+
+## Simulating treatment effects
+
+### Potential outcomes
+
+In real data each person shows only one outcome: the one under the treatment they actually received [@rubin1974]. `SimulateTreatmentEffect()` makes both potential outcomes, $Y(0)$ without treatment and $Y(1)$ with it, and then reveals the one that matches each person's treatment. Both share the same noise, so each person's effect $\tau_i = Y_i(1) - Y_i(0)$ is known exactly.
+
+The individual effect is $\tau = \beta_T + x \delta$, where $\beta_T$ is `treat_beta` and $\delta$ is non-zero only for the variables that change the effect. Because the effect of every person is known, the output contains the true average treatment effect over everyone (ATE), over the treated (ATT) and over the untreated (ATC), and with an instrument, over the compliers (LATE).
+
+### A randomised trial
+
+By default treatment is given at random, with probability `treat_p`, so the difference in means between the treated and the untreated estimates the ATE.
+
+```{r}
+set.seed(1)
+simul <- SimulateTreatmentEffect(n = 1000, pk = 10, treat_beta = 1.5, nu_cate = 0.3)
+round(simul$truth, 3)
+naive <- mean(simul$ydata[simul$t == 1]) - mean(simul$ydata[simul$t == 0])
+naive
+all.equal(simul$y1 - simul$y0, simul$tau)
+```
+
+The difference in means, `r round(naive, 2)`, is close to the true ATE of `r round(simul$truth[["ate"]], 2)`, and the last line confirms that each person's two outcomes differ by exactly their effect.
+
+### Confounding and overlap
+
+`nu_conf` sets the share of the outcome's predictors that also drive treatment, which makes them confounders, and `nu_treat` adds variables that drive treatment only. The propensity, each person's chance of treatment, comes from a logistic model with two targets. `treat_p` is the expected share treated, and it is met exactly by solving for the intercept. `ev_t` sets the overlap between the treated and the untreated as the concordance (AUC) of the propensity: 0.5 is a randomised trial, and values close to 1 mean that the two groups barely overlap [@austin2011].
+
+Here all the true predictors are confounders, and they push treatment and the outcome in the same direction.
+
+```{r}
+set.seed(2)
+simul <- SimulateTreatmentEffect(
+  n = 1000, pk = 10, nu_conf = 1, ev_t = 0.8, treat_p = 0.3,
+  beta_sign = 1, gamma_sign = 1
+)
+c(auc = ExpectedConcordance(simul$propensity), share_treated = mean(simul$propensity))
+```
+
+```{r, fig.cap = "Distribution of the propensity in the treated and the untreated.", fig.alt = "Two density curves of the propensity, for treated and untreated people"}
+plot(density(simul$propensity[simul$t == 0]), col = "grey40", lwd = 2, xlim = c(0, 1), main = "", xlab = "Propensity")
+lines(density(simul$propensity[simul$t == 1]), col = "#d95f02", lwd = 2)
+legend("topright", legend = c("Untreated", "Treated"), col = c("grey40", "#d95f02"), lwd = 2, bty = "n")
+```
+
+### Checking balance
+
+Confounding shows up as imbalance: before treatment, the treated already differ from the untreated. As in matching [@stuart2010], we can measure this with the standardised mean difference of each variable, the difference in means divided by the pooled standard deviation. An absolute value above 0.1 is often taken as a sign of imbalance [@austin2011].
+
+```{r, fig.cap = "Absolute standardised mean differences between the treated and the untreated. Confounders are in orange, and the dashed line marks 0.1.", fig.alt = "Dot chart of standardised mean differences for each variable"}
+smd <- function(x, treated) {
+  (mean(x[treated == 1]) - mean(x[treated == 0])) / sqrt((var(x[treated == 1]) + var(x[treated == 0])) / 2)
+}
+balance <- apply(simul$xdata, 2, smd, treated = simul$t)
+is_confounder <- colnames(simul$xdata) %in% simul$confounders
+dotchart(abs(balance), pch = 19, col = ifelse(is_confounder, "#d95f02", "grey40"),
+         xlab = "Absolute standardised mean difference")
+abline(v = 0.1, lty = 2)
+```
+
+Because of this imbalance, the difference in means is biased. Adjusting for the predictors in a linear regression brings the estimate close to the truth here, because the confounders act linearly on both treatment and the outcome.
+
+```{r}
+y <- as.numeric(simul$ydata)
+treated <- simul$t
+c(
+  truth = simul$truth[["ate"]],
+  naive = mean(y[treated == 1]) - mean(y[treated == 0]),
+  regression = unname(coef(lm(y ~ treated + simul$xdata))["treated"])
+)
+```
+
+With `complexity = "sq"` or `"sin"`, the confounders act through their squares or their sines, in both the treatment and the outcome models, and a linear adjustment is no longer enough.
+
+### Effects that differ between people
+
+`nu_cate` makes some predictors change the effect, so that each person has their own effect. When a variable that changes the effect also drives treatment, the treated end up with different effects from the untreated, and the ATT and the ATC move apart. Here the first variable does both.
+
+```{r}
+set.seed(3)
+simul <- SimulateTreatmentEffect(
+  n = 1000, pk = 10, theta_t = c(1, rep(0, 9)), theta_cate = c(1, rep(0, 9)),
+  cate_abs = c(0.5, 0.5), ev_t = 0.8
+)
+round(simul$truth, 3)
+```
+
+### A hidden confounder and an instrument
+
+`u_strength` adds a confounder $U$ that is returned but left out of `xdata`, so adjusting for the measured variables cannot remove its bias. `z_strength` adds a binary instrument $Z$, which raises the chance of treatment and has no other effect on the outcome. Both potential treatments, with and without the instrument, come from one uniform draw per person, so the instrument can only switch people on. There are no defiers, and the compliers are the people with `t1 > t0`. The Wald estimate then targets the LATE, the average effect among the compliers [@imbens1994].
+
+```{r}
+set.seed(1)
+simul <- SimulateTreatmentEffect(n = 4000, pk = 10, u_strength = 1, z_strength = 2)
+y <- as.numeric(simul$ydata)
+treated <- simul$t
+z <- simul$zdata
+c(
+  late = simul$truth[["late"]],
+  naive = mean(y[treated == 1]) - mean(y[treated == 0]),
+  wald = (mean(y[z == 1]) - mean(y[z == 0])) / (mean(treated[z == 1]) - mean(treated[z == 0])),
+  share_compliers = mean(simul$t1 > simul$t0)
+)
+```
+
+### Binary outcomes
+
+With `family = "binomial"`, `treat_beta` acts on the log-odds, and `ev_xy` is the concordance (AUC) of the true probabilities of the untreated outcome. The untreated log-odds are scaled to reach that concordance, and the treatment term is added afterwards, so `treat_beta` stays the true effect on the log-odds. The effects in `truth` are risk differences. They vary between people even without variables that change the effect, because the same change in log-odds moves the risk more for people whose risk is close to 50%.
+
+```{r}
+set.seed(5)
+simul <- SimulateTreatmentEffect(n = 500, pk = 10, family = "binomial", ev_xy = 0.75, treat_beta = 1)
+round(simul$truth, 3)
+```
+
+## Conclusion
+
+Both simulators return the truth with the data. For survival, this is the true predictors and their log hazard ratios, together with the event and censoring times. For treatment effects, it is each person's two potential outcomes and the true average effects. This makes it possible to benchmark methods on the problems that make real analyses hard, such as censoring, confounding, poor overlap, effects that differ between people and unmeasured confounding, while knowing the right answer.
+
+## References

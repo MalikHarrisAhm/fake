@@ -18,6 +18,10 @@ Imports:
     Rdpack,
     withr (>= 2.4.0)
 Suggests:
-    testthat (>= 3.0.0),
+    knitr,
+    rmarkdown,
+    survival,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
 RdMacros: Rdpack
