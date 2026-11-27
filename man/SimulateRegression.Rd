@@ -155,7 +155,9 @@ Other simulation functions:
 \code{\link{SimulateClustering}()},
 \code{\link{SimulateComponents}()},
 \code{\link{SimulateCorrelation}()},
+\code{\link{SimulateFromData}()},
 \code{\link{SimulateGraphical}()},
+\code{\link{SimulateMediation}()},
 \code{\link{SimulateStructural}()},
 \code{\link{SimulateSurvival}()},
 \code{\link{SimulateTreatmentEffect}()}

@@ -27,7 +27,8 @@
 #' @param nu_cate expected proportion of predictors that modify the treatment
 #'   effect.
 #' @param cate_abs range of the modifiers' coefficients, in absolute value.
-#' @param treat_p expected proportion of treated people.
+#' @param treat_p expected proportion of treated people (binary treatment
+#'   only).
 #' @param theta_t binary vector indicating the predictors of treatment. If
 #'   \code{NULL}, it is built from \code{nu_conf} and \code{nu_treat}.
 #' @param nu_conf proportion of the outcome's predictors that also drive
@@ -52,6 +53,12 @@
 #'   \eqn{U} is returned, but not in \code{xdata}.
 #' @param z_strength strength of a binary instrument \eqn{Z \sim
 #'   Bernoulli(0.5)}, added to the treatment log-odds only.
+#' @param treat_type type of treatment: \code{"binary"} (treated or not),
+#'   \code{"continuous"} (a dose, centred at 0) or \code{"levels"}
+#'   (\code{n_levels} ordered levels, 0 to \code{n_levels - 1}, such as
+#'   dose groups). A dose or levels need \code{family = "gaussian"}.
+#' @param n_levels number of ordered levels, for \code{treat_type =
+#'   "levels"}.
 #'
 #' @details The untreated outcome is \eqn{Y(0) = g(x) \beta + u_s U +
 #'   \epsilon}, where \eqn{g} applies \code{complexity} to the confounders. The
@@ -75,10 +82,20 @@
 #'   only switch people on, so there are no defiers, and the compliers are the
 #'   people with \eqn{T(1) > T(0)}.
 #'
+#'   With a dose (\code{treat_type = "continuous"}), the treatment is
+#'   \eqn{g(x) \gamma + u_s U + z_s Z + \nu}, with \eqn{\nu \sim N(0, 1)}.
+#'   With levels, the same score with logistic noise is cut at its quantiles
+#'   into \code{n_levels} groups of about equal size. In both cases the
+#'   outcome rises by \eqn{\tau} for each unit (or level) of treatment,
+#'   \eqn{Y(d) = Y(0) + \tau d}, so \code{y1} is one unit above \code{y0} and
+#'   the true effects are per unit: \code{ate} is the mean of \eqn{\tau},
+#'   and \code{att} and \code{atc} are \code{NA}.
+#'
 #' @return A list with: \item{xdata}{input or simulated predictors.}
-#'   \item{t}{treatment received (0 or 1).} \item{ydata}{observed outcome: the
+#'   \item{t}{treatment received: 0 or 1, a dose, or a level.} \item{ydata}{observed outcome: the
 #'   potential outcome that matches the treatment.} \item{y0, y1}{both
-#'   potential outcomes.} \item{tau}{each person's treatment effect (on the
+#'   potential outcomes: without treatment and with it (for a dose or levels,
+#'   at 0 and one unit higher).} \item{tau}{each person's treatment effect (on the
 #'   log-odds scale for a binary outcome).} \item{propensity}{true probability
 #'   of treatment, given everything that drives it.} \item{beta,
 #'   theta}{coefficients and indicators of the outcome's predictors.}
@@ -88,7 +105,8 @@
 #'   \item{t0, t1}{potential treatments without and with the instrument.}
 #'   \item{truth}{the true average effects: \code{ate} (everyone),
 #'   \code{att} (the treated), \code{atc} (the untreated) and \code{late}
-#'   (the compliers, \code{NA} without an instrument).} With a binary outcome:
+#'   (the compliers, \code{NA} without an instrument).} \item{treat_type}{the
+#'   type of treatment.} With a binary outcome:
 #'   \item{p0, p1}{true outcome probabilities without and with treatment.}
 #'   With \code{u_strength} or \code{z_strength}: \item{u}{the unmeasured
 #'   confounder.} \item{zdata}{the instrument.}
@@ -119,6 +137,12 @@
 #' simul <- SimulateTreatmentEffect(n = 2000, pk = 10, u_strength = 1, z_strength = 2)
 #' with(simul, (mean(ydata[zdata == 1]) - mean(ydata[zdata == 0])) /
 #'   (mean(t[zdata == 1]) - mean(t[zdata == 0])))
+#'
+#' # A dose instead of treated or not: the slope of the outcome on the dose
+#' set.seed(1)
+#' simul <- SimulateTreatmentEffect(n = 1000, pk = 10, treat_type = "continuous", treat_beta = 2)
+#' simul$truth
+#' coef(lm(simul$ydata ~ simul$t))[2]
 #' @export
 SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
                                     theta = NULL, nu_xy = 0.2,
@@ -130,9 +154,11 @@ SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
                                     theta_t = NULL, nu_conf = 0, nu_treat = 0,
                                     gamma_abs = c(0.1, 1), gamma_sign = c(-1, 1), ev_t = NULL,
                                     complexity = c("linear", "sq", "sin"),
-                                    u_strength = 0, z_strength = 0) {
+                                    u_strength = 0, z_strength = 0,
+                                    treat_type = c("binary", "continuous", "levels"), n_levels = 3) {
   family <- match.arg(family)
   complexity <- match.arg(complexity)
+  treat_type <- match.arg(treat_type)
 
   # Checking that either n and pk or xdata are provided
   if (is.null(xdata)) {
@@ -167,6 +193,15 @@ SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
   }
   if (!is.numeric(u_strength) || length(u_strength) != 1) {
     stop("Argument 'u_strength' must be a single value.")
+  }
+  if (!is.numeric(n_levels) || length(n_levels) != 1 || n_levels < 2 || n_levels != round(n_levels)) {
+    stop("Argument 'n_levels' must be a whole number of at least 2.")
+  }
+  if (treat_type != "binary" && family != "gaussian") {
+    stop("A dose or levels of treatment (treat_type) need family = \"gaussian\".")
+  }
+  if (treat_type != "binary" && !is.null(ev_t)) {
+    stop("Argument 'ev_t' (the overlap target) is only for a binary treatment.")
   }
 
   # Creating the predictors if not provided as input
@@ -251,16 +286,31 @@ SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
     treatment_lp <- treatment_lp * scaling_factor
   }
   other_lp <- u_strength * u
-  alpha_t <- SolveIntercept(lp = treatment_lp + other_lp + z_strength * zdata, target = treat_p)
-  e0 <- stats::plogis(alpha_t + treatment_lp + other_lp)
-  e1 <- stats::plogis(alpha_t + treatment_lp + other_lp + z_strength)
+  if (treat_type == "binary") {
+    alpha_t <- SolveIntercept(lp = treatment_lp + other_lp + z_strength * zdata, target = treat_p)
+    e0 <- stats::plogis(alpha_t + treatment_lp + other_lp)
+    e1 <- stats::plogis(alpha_t + treatment_lp + other_lp + z_strength)
 
-  # Potential treatments from one shared uniform: the instrument can only switch people on
-  shared_uniform <- stats::runif(n)
-  t0 <- as.numeric(shared_uniform < e0)
-  t1 <- as.numeric(shared_uniform < e1)
+    # Potential treatments from one shared uniform: the instrument can only switch people on
+    shared_uniform <- stats::runif(n)
+    t0 <- as.numeric(shared_uniform < e0)
+    t1 <- as.numeric(shared_uniform < e1)
+    propensity <- ifelse(zdata == 1, e1, e0)
+  } else {
+    # A dose or ordered levels: the same drivers plus noise; the instrument raises the dose or score, so it only moves people up
+    alpha_t <- NA
+    propensity <- NULL
+    if (treat_type == "continuous") {
+      t0 <- treatment_lp + other_lp + stats::rnorm(n)
+      t1 <- t0 + z_strength
+    } else {
+      latent <- treatment_lp + other_lp + stats::rlogis(n)
+      cuts <- stats::quantile(latent + z_strength * zdata, probs = seq_len(n_levels - 1) / n_levels, names = FALSE)
+      t0 <- findInterval(latent, cuts)
+      t1 <- findInterval(latent + z_strength, cuts)
+    }
+  }
   t <- ifelse(zdata == 1, t1, t0)
-  propensity <- ifelse(zdata == 1, e1, e0)
 
   # Potential outcomes: both worlds share the same noise, so tau is each person's exact effect
   tau <- as.vector(treat_beta + xdata %*% delta)
@@ -290,14 +340,15 @@ SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
     y1 <- as.numeric(shared_outcome_uniform < p1)
     individual_effect <- p1 - p0
   }
-  ydata <- ifelse(t == 1, y1, y0)
+  ydata <- if (treat_type == "binary") ifelse(t == 1, y1, y0) else y0 + tau * t
 
   # The true average effects, over everyone, the treated, the untreated and the compliers
   compliers <- t1 > t0
+  binary <- treat_type == "binary"
   truth <- c(
     ate = mean(individual_effect),
-    att = if (any(t == 1)) mean(individual_effect[t == 1]) else NA,
-    atc = if (any(t == 0)) mean(individual_effect[t == 0]) else NA,
+    att = if (binary && any(t == 1)) mean(individual_effect[t == 1]) else NA,
+    atc = if (binary && any(t == 0)) mean(individual_effect[t == 0]) else NA,
     late = if (any(compliers)) mean(individual_effect[compliers]) else NA
   )
 
@@ -309,8 +360,11 @@ SimulateTreatmentEffect <- function(n = 100, pk = 10, xdata = NULL,
     xdata = xdata, t = t, ydata = ydata, y0 = y0, y1 = y1, tau = tau, propensity = propensity,
     beta = beta, theta = theta, delta = delta, theta_cate = theta_cate,
     gamma = gamma, theta_t = theta_t, alpha_t = alpha_t, confounders = confounders,
-    t0 = t0, t1 = t1, truth = truth, family = family, complexity = complexity
+    t0 = t0, t1 = t1, truth = truth, family = family, complexity = complexity, treat_type = treat_type
   )
+  if (treat_type == "levels") {
+    out$n_levels <- n_levels
+  }
   if (family == "binomial") {
     out$p0 <- p0
     out$p1 <- p1

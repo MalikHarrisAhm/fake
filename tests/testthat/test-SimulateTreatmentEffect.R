@@ -57,3 +57,30 @@ test_that("bad inputs stop with a message naming the argument", {
   expect_error(SimulateTreatmentEffect(n = 50, pk = 10, ev_xy = 0), "ev_xy")
   expect_error(SimulateTreatmentEffect(n = 50, pk = 10, nu_conf = 2), "nu_conf")
 })
+
+test_that("a dose: the outcome rises by tau per unit, and the truth is per unit", {
+  set.seed(1)
+  simul <- SimulateTreatmentEffect(n = 500, pk = 5, treat_type = "continuous", treat_beta = 2, nu_conf = 1)
+  expect_equal(simul$y1 - simul$y0, simul$tau)
+  expect_equal(as.numeric(simul$ydata), simul$y0 + simul$tau * simul$t)
+  expect_equal(unname(simul$truth["ate"]), mean(simul$tau))
+  expect_true(is.na(simul$truth["att"]) && is.na(simul$truth["atc"]))
+  expect_true(length(unique(simul$t)) > 100)
+})
+
+test_that("levels: groups of about equal size, and the instrument only moves people up", {
+  set.seed(2)
+  simul <- SimulateTreatmentEffect(n = 600, pk = 5, treat_type = "levels", n_levels = 3)
+  expect_setequal(unique(simul$t), 0:2)
+  expect_true(all(abs(as.numeric(table(simul$t)) / 600 - 1 / 3) < 0.05))
+  set.seed(3)
+  simul <- SimulateTreatmentEffect(n = 300, pk = 5, treat_type = "levels", z_strength = 1)
+  expect_true(all(simul$t1 >= simul$t0))
+  expect_equal(unname(simul$truth["late"]), mean(simul$tau[simul$t1 > simul$t0]))
+})
+
+test_that("a dose or levels need a number outcome, and no overlap target", {
+  expect_error(SimulateTreatmentEffect(treat_type = "continuous", family = "binomial", ev_xy = 0.7))
+  expect_error(SimulateTreatmentEffect(treat_type = "levels", nu_conf = 1, ev_t = 0.7))
+  expect_error(SimulateTreatmentEffect(treat_type = "levels", n_levels = 1))
+})

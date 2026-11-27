@@ -150,7 +150,9 @@ Other simulation functions:
 \code{\link[=SimulateClustering]{SimulateClustering()}},
 \code{\link[=SimulateComponents]{SimulateComponents()}},
 \code{\link[=SimulateCorrelation]{SimulateCorrelation()}},
+\code{\link[=SimulateFromData]{SimulateFromData()}},
 \code{\link[=SimulateGraphical]{SimulateGraphical()}},
+\code{\link[=SimulateMediation]{SimulateMediation()}},
 \code{\link[=SimulateRegression]{SimulateRegression()}},
 \code{\link[=SimulateStructural]{SimulateStructural()}},
 \code{\link[=SimulateTreatmentEffect]{SimulateTreatmentEffect()}}

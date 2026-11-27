@@ -28,7 +28,9 @@ SimulateTreatmentEffect(
   ev_t = NULL,
   complexity = c("linear", "sq", "sin"),
   u_strength = 0,
-  z_strength = 0
+  z_strength = 0,
+  treat_type = c("binary", "continuous", "levels"),
+  n_levels = 3
 )
 }
 \arguments{
@@ -88,7 +90,8 @@ effect.}
 
 \item{cate_abs}{range of the modifiers' coefficients, in absolute value.}
 
-\item{treat_p}{expected proportion of treated people.}
+\item{treat_p}{expected proportion of treated people (binary treatment
+only).}
 
 \item{theta_t}{binary vector indicating the predictors of treatment. If
 \code{NULL}, it is built from \code{nu_conf} and \code{nu_treat}.}
@@ -122,12 +125,21 @@ the outcome models.}
 
 \item{z_strength}{strength of a binary instrument \eqn{Z \sim
 Bernoulli(0.5)}, added to the treatment log-odds only.}
+
+\item{treat_type}{type of treatment: \code{"binary"} (treated or not),
+\code{"continuous"} (a dose, centred at 0) or \code{"levels"}
+(\code{n_levels} ordered levels, 0 to \code{n_levels - 1}, such as
+dose groups). A dose or levels need \code{family = "gaussian"}.}
+
+\item{n_levels}{number of ordered levels, for \code{treat_type =
+"levels"}.}
 }
 \value{
 A list with: \item{xdata}{input or simulated predictors.}
-  \item{t}{treatment received (0 or 1).} \item{ydata}{observed outcome: the
+  \item{t}{treatment received: 0 or 1, a dose, or a level.} \item{ydata}{observed outcome: the
   potential outcome that matches the treatment.} \item{y0, y1}{both
-  potential outcomes.} \item{tau}{each person's treatment effect (on the
+  potential outcomes: without treatment and with it (for a dose or levels,
+  at 0 and one unit higher).} \item{tau}{each person's treatment effect (on the
   log-odds scale for a binary outcome).} \item{propensity}{true probability
   of treatment, given everything that drives it.} \item{beta,
   theta}{coefficients and indicators of the outcome's predictors.}
@@ -137,7 +149,8 @@ A list with: \item{xdata}{input or simulated predictors.}
   \item{t0, t1}{potential treatments without and with the instrument.}
   \item{truth}{the true average effects: \code{ate} (everyone),
   \code{att} (the treated), \code{atc} (the untreated) and \code{late}
-  (the compliers, \code{NA} without an instrument).} With a binary outcome:
+  (the compliers, \code{NA} without an instrument).} \item{treat_type}{the
+  type of treatment.} With a binary outcome:
   \item{p0, p1}{true outcome probabilities without and with treatment.}
   With \code{u_strength} or \code{z_strength}: \item{u}{the unmeasured
   confounder.} \item{zdata}{the instrument.}
@@ -174,6 +187,15 @@ The untreated outcome is \eqn{Y(0) = g(x) \beta + u_s U +
   \eqn{V} per person: \eqn{T(z) = 1[V < e(x, u, z)]}. The instrument can
   only switch people on, so there are no defiers, and the compliers are the
   people with \eqn{T(1) > T(0)}.
+
+  With a dose (\code{treat_type = "continuous"}), the treatment is
+  \eqn{g(x) \gamma + u_s U + z_s Z + \nu}, with \eqn{\nu \sim N(0, 1)}.
+  With levels, the same score with logistic noise is cut at its quantiles
+  into \code{n_levels} groups of about equal size. In both cases the
+  outcome rises by \eqn{\tau} for each unit (or level) of treatment,
+  \eqn{Y(d) = Y(0) + \tau d}, so \code{y1} is one unit above \code{y0} and
+  the true effects are per unit: \code{ate} is the mean of \eqn{\tau},
+  and \code{att} and \code{atc} are \code{NA}.
 }
 \examples{
 # A randomised trial: the difference in means estimates the ATE
@@ -197,6 +219,12 @@ set.seed(1)
 simul <- SimulateTreatmentEffect(n = 2000, pk = 10, u_strength = 1, z_strength = 2)
 with(simul, (mean(ydata[zdata == 1]) - mean(ydata[zdata == 0])) /
   (mean(t[zdata == 1]) - mean(t[zdata == 0])))
+
+# A dose instead of treated or not: the slope of the outcome on the dose
+set.seed(1)
+simul <- SimulateTreatmentEffect(n = 1000, pk = 10, treat_type = "continuous", treat_beta = 2)
+simul$truth
+coef(lm(simul$ydata ~ simul$t))[2]
 }
 \references{
 \insertRef{dorie2019}{fake}
@@ -207,7 +235,9 @@ Other simulation functions:
 \code{\link[=SimulateClustering]{SimulateClustering()}},
 \code{\link[=SimulateComponents]{SimulateComponents()}},
 \code{\link[=SimulateCorrelation]{SimulateCorrelation()}},
+\code{\link[=SimulateFromData]{SimulateFromData()}},
 \code{\link[=SimulateGraphical]{SimulateGraphical()}},
+\code{\link[=SimulateMediation]{SimulateMediation()}},
 \code{\link[=SimulateRegression]{SimulateRegression()}},
 \code{\link[=SimulateStructural]{SimulateStructural()}},
 \code{\link[=SimulateSurvival]{SimulateSurvival()}}

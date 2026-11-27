@@ -255,6 +255,8 @@ Other simulation functions:
 \code{\link{SimulateClustering}()},
 \code{\link{SimulateComponents}()},
 \code{\link{SimulateCorrelation}()},
+\code{\link{SimulateFromData}()},
+\code{\link{SimulateMediation}()},
 \code{\link{SimulateRegression}()},
 \code{\link{SimulateStructural}()},
 \code{\link{SimulateSurvival}()},
