@@ -1,10 +1,12 @@
 ---
-title: "Simulating survival times and treatment effects"
-output: rmarkdown::html_vignette
+title: "Simulating survival, treatment effects, mediation and copies of real data"
+output:
+  rmarkdown::html_document:
+    toc: false
 bibliography: references.bib
 link-citations: true
 vignette: >
-  %\VignetteIndexEntry{Simulating survival times and treatment effects}
+  %\VignetteIndexEntry{Simulating survival, treatment effects, mediation and copies of real data}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -15,7 +17,7 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height
 
 ## Introduction
 
-The point of `fake` is to simulate data where the truth is known, so that methods can be judged on how well they recover it. This vignette introduces two simulators for outcomes that `fake` did not cover before: `SimulateSurvival()` for time-to-event outcomes, and `SimulateTreatmentEffect()` for the effect of a treatment. Both work like `SimulateRegression()`. The predictors are simulated or provided by the user, a share of them are true predictors, their effects are drawn at random, and the output returns the truth next to the data.
+The point of `fake` is to simulate data where the truth is known, so that methods can be judged on how well they recover it. This vignette introduces four simulators, one per tab below: `SimulateSurvival()` for time-to-event outcomes, `SimulateTreatmentEffect()` for the effect of a treatment, `SimulateMediation()` for effects that pass through mediators, and `SimulateFromData()` for synthetic copies of a real dataset. The first three work like `SimulateRegression()`. The predictors are simulated or provided by the user, a share of them are true predictors, their effects are drawn at random, and the output returns the truth next to the data.
 
 For each simulator we describe how the data are generated, go through the main arguments, and check that the simulated data match what was asked for. We also compare a standard method with the truth, which is how the simulators are meant to be used. Comparing methods on simulated data with known effects is a common way to benchmark them, for example in causal inference [@dorie2019].
 
@@ -24,15 +26,17 @@ library(fake)
 library(survival)
 ```
 
-## Simulating survival data
+## The simulators {.tabset}
 
-### How event times are generated
+### Survival
+
+#### How event times are generated
 
 `SimulateSurvival()` uses a Cox proportional hazards model [@cox1972]. The hazard of a person with predictors $x$ is $h(t \mid x) = h_0(t) \exp(x \beta)$, where $h_0(t)$ is the baseline hazard and $\beta$ holds the log hazard ratios. Three baselines are available: `"exponential"`, with a constant hazard $\lambda$; `"weibull"`, with $h_0(t) = \lambda \rho t^{\rho - 1}$, which rises over time when $\rho > 1$; and `"gompertz"`, with $h_0(t) = \lambda e^{\alpha t}$, which rises exponentially, as mortality does with age.
 
 Event times are drawn by inversion [@bender2005]. Each person gets a uniform draw $U$, and $-\log U$ is the cumulative hazard at which their event happens. Solving the baseline cumulative hazard for time gives the event time. For a Weibull baseline this is $T = \{-\log U / (\lambda e^{x \beta})\}^{1 / \rho}$.
 
-### A first simulation
+#### A first simulation
 
 Here the baseline is a Weibull with a rising hazard, and 30% of people are censored.
 
@@ -44,7 +48,7 @@ head(cbind(time = simul$time, status = simul$status))
 
 `time` is the time we observe, and `status` is 1 for an event and 0 for a censored person. In this run the true predictors are `r paste(colnames(simul$xdata)[as.vector(simul$theta) == 1], collapse = ", ")`, and `r round(100 * mean(simul$status == 0))`% of people are censored, as asked.
 
-### Checking the effects with a Cox model
+#### Checking the effects with a Cox model
 
 The true log hazard ratios are in `beta`. A Cox model fitted to the simulated data should give estimates close to them, with the variables that have no effect close to zero.
 
@@ -58,7 +62,7 @@ plot(simul$beta[, 1], coef(fit), pch = 19, xlab = "True log hazard ratio", ylab 
 abline(a = 0, b = 1, lty = 2)
 ```
 
-### Censoring and the end of follow-up
+#### Censoring and the end of follow-up
 
 `censoring` sets the share of censored people. Censoring times are exponential, and `uniroot()` finds the censoring rate that gives the target share. `follow_up` adds an end of study: anyone still event-free at that time is censored. The two can be combined. Censoring at the end of follow-up is counted first, and if it is already above the target, the function stops with an error.
 
@@ -68,7 +72,7 @@ simul <- SimulateSurvival(n = 400, pk = 10, censoring = 0.4, follow_up = 15)
 c(censored = mean(simul$status == 0), longest_time = max(simul$time), censoring_rate = simul$censoring_rate)
 ```
 
-### Interval censoring with visits
+#### Interval censoring with visits
 
 In many studies people are only checked at visits, so an event is only known to have happened between two visits. `visits` gives the time between visits and turns the same data into interval-censored data: the event lies between `left` and `right`, and `right` is `Inf` for people who are censored.
 
@@ -78,7 +82,7 @@ simul <- SimulateSurvival(n = 400, pk = 10, censoring = 0.3, visits = 1)
 head(cbind(true = simul$event_time, left = simul$left, right = simul$right))
 ```
 
-### Setting the incidence
+#### Setting the incidence
 
 Instead of choosing `lambda`, we can set `incidence`, the share of people expected to have the event by the end of follow-up, and the baseline rate is found to match it. This needs a finite `follow_up`.
 
@@ -90,7 +94,7 @@ c(lambda = simul$lambda, share_with_event = mean(simul$status))
 
 The incidence target is met on average. The share in a single sample, here `r round(100 * mean(simul$status), 1)`%, varies around it because the event times are random.
 
-### Survival by true risk
+#### Survival by true risk
 
 The linear predictor $x \beta$ of each person is returned as `lp`. Splitting people into thirds of it shows how well the true predictors separate them: the further apart the Kaplan-Meier curves are, the stronger the predictors.
 
@@ -105,15 +109,15 @@ plot(km, col = colours, lwd = 2, mark.time = TRUE, xlab = "Time", ylab = "Surviv
 legend("topright", legend = levels(risk), col = colours, lwd = 2, title = "True risk", bty = "n")
 ```
 
-## Simulating treatment effects
+### Treatment effects
 
-### Potential outcomes
+#### Potential outcomes
 
 In real data each person shows only one outcome: the one under the treatment they actually received [@rubin1974]. `SimulateTreatmentEffect()` makes both potential outcomes, $Y(0)$ without treatment and $Y(1)$ with it, and then reveals the one that matches each person's treatment. Both share the same noise, so each person's effect $\tau_i = Y_i(1) - Y_i(0)$ is known exactly.
 
 The individual effect is $\tau = \beta_T + x \delta$, where $\beta_T$ is `treat_beta` and $\delta$ is non-zero only for the variables that change the effect. Because the effect of every person is known, the output contains the true average treatment effect over everyone (ATE), over the treated (ATT) and over the untreated (ATC), and with an instrument, over the compliers (LATE).
 
-### A randomised trial
+#### A randomised trial
 
 By default treatment is given at random, with probability `treat_p`, so the difference in means between the treated and the untreated estimates the ATE.
 
@@ -128,7 +132,7 @@ all.equal(simul$y1 - simul$y0, simul$tau)
 
 The difference in means, `r round(naive, 2)`, is close to the true ATE of `r round(simul$truth[["ate"]], 2)`, and the last line confirms that each person's two outcomes differ by exactly their effect.
 
-### Confounding and overlap
+#### Confounding and overlap
 
 `nu_conf` sets the share of the outcome's predictors that also drive treatment, which makes them confounders, and `nu_treat` adds variables that drive treatment only. The propensity, each person's chance of treatment, comes from a logistic model with two targets. `treat_p` is the expected share treated, and it is met exactly by solving for the intercept. `ev_t` sets the overlap between the treated and the untreated as the concordance (AUC) of the propensity: 0.5 is a randomised trial, and values close to 1 mean that the two groups barely overlap [@austin2011].
 
@@ -149,7 +153,7 @@ lines(density(simul$propensity[simul$t == 1]), col = "#d95f02", lwd = 2)
 legend("topright", legend = c("Untreated", "Treated"), col = c("grey40", "#d95f02"), lwd = 2, bty = "n")
 ```
 
-### Checking balance
+#### Checking balance
 
 Confounding shows up as imbalance: before treatment, the treated already differ from the untreated. As in matching [@stuart2010], we can measure this with the standardised mean difference of each variable, the difference in means divided by the pooled standard deviation. An absolute value above 0.1 is often taken as a sign of imbalance [@austin2011].
 
@@ -178,7 +182,7 @@ c(
 
 With `complexity = "sq"` or `"sin"`, the confounders act through their squares or their sines, in both the treatment and the outcome models, and a linear adjustment is no longer enough.
 
-### Effects that differ between people
+#### Effects that differ between people
 
 `nu_cate` makes some predictors change the effect, so that each person has their own effect. When a variable that changes the effect also drives treatment, the treated end up with different effects from the untreated, and the ATT and the ATC move apart. Here the first variable does both.
 
@@ -191,7 +195,7 @@ simul <- SimulateTreatmentEffect(
 round(simul$truth, 3)
 ```
 
-### A hidden confounder and an instrument
+#### A hidden confounder and an instrument
 
 `u_strength` adds a confounder $U$ that is returned but left out of `xdata`, so adjusting for the measured variables cannot remove its bias. `z_strength` adds a binary instrument $Z$, which raises the chance of treatment and has no other effect on the outcome. Both potential treatments, with and without the instrument, come from one uniform draw per person, so the instrument can only switch people on. There are no defiers, and the compliers are the people with `t1 > t0`. The Wald estimate then targets the LATE, the average effect among the compliers [@imbens1994].
 
@@ -209,7 +213,7 @@ c(
 )
 ```
 
-### Binary outcomes
+#### Binary outcomes
 
 With `family = "binomial"`, `treat_beta` acts on the log-odds, and `ev_xy` is the concordance (AUC) of the true probabilities of the untreated outcome. The untreated log-odds are scaled to reach that concordance, and the treatment term is added afterwards, so `treat_beta` stays the true effect on the log-odds. The effects in `truth` are risk differences. They vary between people even without variables that change the effect, because the same change in log-odds moves the risk more for people whose risk is close to 50%.
 
@@ -219,8 +223,153 @@ simul <- SimulateTreatmentEffect(n = 500, pk = 10, family = "binomial", ev_xy = 
 round(simul$truth, 3)
 ```
 
+#### A dose, or levels of treatment
+
+Treatment doesn't have to be yes or no. With `treat_type = "continuous"` it is a dose, centred at 0, driven by the same predictors plus noise. With `treat_type = "levels"`, the same score is cut into `n_levels` ordered groups of about equal size, such as dose groups. The outcome rises by each person's effect for every unit, or level, of treatment, so `y1` is one unit above `y0`, and the true effects are per unit.
+
+Here the confounders push the dose and the outcome in the same direction.
+
+```{r}
+set.seed(6)
+simul <- SimulateTreatmentEffect(
+  n = 1000, pk = 10, treat_type = "continuous", treat_beta = 2,
+  nu_conf = 1, beta_sign = 1, gamma_sign = 1
+)
+round(simul$truth, 3)
+y <- as.numeric(simul$ydata)
+dose <- simul$t
+c(simple_slope = unname(coef(lm(y ~ dose))[2]), adjusted = unname(coef(lm(y ~ dose + simul$xdata))[2]))
+```
+
+The simple slope of the outcome on the dose, `r round(unname(coef(lm(y ~ dose))[2]), 2)`, is too large, because people with higher doses already had higher outcomes. Adjusting for the predictors gives `r round(unname(coef(lm(y ~ dose + simul$xdata))[2]), 2)`, close to the true effect of 2 per unit of dose.
+
+With levels, each step up adds the same effect on average.
+
+```{r}
+set.seed(7)
+simul <- SimulateTreatmentEffect(n = 900, pk = 10, treat_type = "levels", n_levels = 3, treat_beta = 1)
+table(simul$t)
+round(tapply(as.numeric(simul$ydata), simul$t, mean), 2)
+```
+
+### Mediation
+
+#### How the data are generated
+
+`SimulateMediation()` simulates an exposure that acts on an outcome in two ways: directly, and through one or more mediators. The exposure $A$ is driven by the confounders, as treatment is in `SimulateTreatmentEffect()`, and it can be binary, a dose or ordered levels. Each mediator is $M_j = a_j A + e_j$, and the outcome is $Y = d A + \sum_j b_j M_j + x \beta + \epsilon$, where $d$ is the direct effect, `direct`. Only the true mediators have non-zero $a_j$ and $b_j$.
+
+Every person's mediators and outcome are also worked out with the exposure at 0 and at 1, with the same noise, so their effects are known exactly. As there are no interactions, the natural direct effect is $d$, the natural indirect effect is $\sum_j a_j b_j$, and the total effect is their sum [@vanderweele2015]. For a dose or levels, these are effects per unit of exposure.
+
+#### One mediator
+
+```{r}
+set.seed(1)
+simul <- SimulateMediation(n = 2000, pk = 10, direct = 0.5)
+simul$truth
+```
+
+With linear models, the indirect effect can be estimated by the product of coefficients [@baron1986]: the exposure's effect on the mediator, times the mediator's effect on the outcome when the exposure and the predictors are adjusted for.
+
+```{r}
+a_hat <- coef(lm(simul$mdata[, 1] ~ simul$exposure + simul$xdata))[2]
+fit <- lm(simul$ydata ~ simul$exposure + simul$mdata + simul$xdata)
+round(c(direct = unname(coef(fit)[2]), indirect = unname(a_hat * coef(fit)[3])), 3)
+```
+
+#### A dose as the exposure
+
+```{r}
+set.seed(2)
+simul <- SimulateMediation(n = 2000, pk = 10, exposure_type = "continuous", direct = 1, nu_conf = 1)
+simul$truth
+a_hat <- coef(lm(simul$mdata[, 1] ~ simul$exposure + simul$xdata))[2]
+fit <- lm(simul$ydata ~ simul$exposure + simul$mdata + simul$xdata)
+round(c(direct = unname(coef(fit)[2]), indirect = unname(a_hat * coef(fit)[3])), 3)
+```
+
+#### Many mediators, as in omics data
+
+In omics studies there can be hundreds of candidate mediators, of which only a few truly mediate [@zhang2016]. Here there are 200 candidates, and each is a true mediator with probability 0.05.
+
+```{r}
+set.seed(3)
+simul <- SimulateMediation(n = 500, pk = 10, pm = 200, nu_m = 0.05, exposure_type = "continuous")
+true_mediators <- which(simul$theta_m[, 1] == 1)
+true_mediators
+```
+
+A simple screen estimates each candidate's indirect effect on its own, with the product of coefficients.
+
+```{r}
+screen <- apply(simul$mdata, 2, function(m) {
+  a_hat <- coef(lm(m ~ simul$exposure))[2]
+  b_hat <- coef(lm(simul$ydata ~ simul$exposure + m + simul$xdata))[3]
+  a_hat * b_hat
+})
+top <- order(abs(screen), decreasing = TRUE)[seq_along(true_mediators)]
+sort(top)
+mean(top %in% true_mediators)
+```
+
+```{r, fig.cap = "Estimated against true indirect effects for the 200 candidate mediators. True mediators are in orange, and the dashed line is where they would be equal.", fig.alt = "Scatter plot of estimated against true indirect effects"}
+plot(simul$indirect_by, screen, pch = 19, col = ifelse(simul$theta_m[, 1] == 1, "#d95f02", "grey60"),
+     xlab = "True indirect effect", ylab = "Estimated indirect effect")
+abline(a = 0, b = 1, lty = 2)
+```
+
+### Copies of real data
+
+#### How the data are generated
+
+`SimulateFromData()` makes synthetic data that look like a real dataset. Each variable keeps its own distribution, and pairs of variables keep about their rank correlations. It uses a Gaussian copula [@sklar1959]: correlated normal data are turned into uniforms, then into each variable's own values, with the correlations adjusted for discrete variables [@cario1997]. Continuous, binary and categorical variables are handled, and no real row is copied.
+
+#### The Pima diabetes data
+
+The Pima data in the `MASS` package hold seven measurements on 200 women, and whether they have diabetes [@smith1988; @venables2002].
+
+```{r}
+real <- MASS::Pima.tr
+head(real, 3)
+set.seed(1)
+simul <- SimulateFromData(real, n = 2000)
+head(simul$data, 3)
+simul$types
+```
+
+Counts such as the number of pregnancies, `npreg`, are treated as continuous here, because they have more than 10 distinct values (`max_discrete`), so the copy can hold values like 1.27. With `smooth = FALSE`, only values seen in the real data are used.
+
+A large copy shows that each variable keeps its average, and the share with diabetes is kept.
+
+```{r}
+round(cbind(real = sapply(real[, 1:7], mean), synthetic = sapply(simul$data[, 1:7], mean)), 2)
+round(c(real = mean(real$type == "Yes"), synthetic = mean(simul$data$type == "Yes")), 3)
+```
+
+```{r, fig.cap = "Plasma glucose in the real data and in the synthetic copy.", fig.alt = "Two density curves of plasma glucose, real and synthetic"}
+plot(density(real$glu), col = "grey40", lwd = 2, main = "", xlab = "Plasma glucose")
+lines(density(simul$data$glu), col = "#1b9e77", lwd = 2)
+legend("topright", legend = c("Real", "Synthetic"), col = c("grey40", "#1b9e77"), lwd = 2, bty = "n")
+```
+
+The rank correlations between the variables are kept too.
+
+```{r, fig.cap = "Rank correlation of each pair of variables, real against synthetic. The dashed line is where they would be equal.", fig.alt = "Scatter plot of synthetic against real rank correlations"}
+as_codes <- function(d) sapply(d, function(x) if (is.factor(x)) as.integer(x) else as.numeric(x))
+real_cor <- cor(as_codes(real), method = "spearman")
+synthetic_cor <- cor(as_codes(simul$data), method = "spearman")
+pairs <- upper.tri(real_cor)
+plot(real_cor[pairs], synthetic_cor[pairs], pch = 19, xlab = "Real rank correlation", ylab = "Synthetic rank correlation")
+abline(a = 0, b = 1, lty = 2)
+```
+
+No synthetic row is a copy of a real one.
+
+```{r}
+nrow(merge(real, simul$data))
+```
+
 ## Conclusion
 
-Both simulators return the truth with the data. For survival, this is the true predictors and their log hazard ratios, together with the event and censoring times. For treatment effects, it is each person's two potential outcomes and the true average effects. This makes it possible to benchmark methods on the problems that make real analyses hard, such as censoring, confounding, poor overlap, effects that differ between people and unmeasured confounding, while knowing the right answer.
+All four simulators return the truth with the data. For survival, this is the true predictors and their log hazard ratios, together with the event and censoring times. For treatment effects, it is each person's potential outcomes and the true average effects, for a binary treatment, a dose or levels. For mediation, it is the direct, indirect and total effects, and which candidates truly mediate. For a copy of real data, it is the latent correlations used to simulate. This makes it possible to benchmark methods on the problems that make real analyses hard, such as censoring, confounding, poor overlap, effects that differ between people, unmeasured confounding and high-dimensional mediation, while knowing the right answer.
 
 ## References
