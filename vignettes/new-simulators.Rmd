@@ -287,6 +287,27 @@ fit <- lm(simul$ydata ~ simul$exposure + simul$mdata + simul$xdata)
 round(c(direct = unname(coef(fit)[2]), indirect = unname(a_hat * coef(fit)[3])), 3)
 ```
 
+#### Levels of exposure
+
+With ordered levels, such as dose groups, the exposure is 0, 1 or 2, and the effects are per level: each step up adds the direct effect, and moves each mediator by its $a_j$.
+
+```{r}
+set.seed(4)
+simul <- SimulateMediation(n = 2000, pk = 10, exposure_type = "levels", n_levels = 3, direct = 0.5)
+table(simul$exposure)
+round(tapply(as.numeric(simul$ydata), simul$exposure, mean), 2)
+a_hat <- coef(lm(simul$mdata[, 1] ~ simul$exposure + simul$xdata))[2]
+fit <- lm(simul$ydata ~ simul$exposure + simul$mdata + simul$xdata)
+estimate <- c(
+  total = unname(coef(fit)[2] + a_hat * coef(fit)[3]),
+  direct = unname(coef(fit)[2]),
+  indirect = unname(a_hat * coef(fit)[3])
+)
+round(rbind(truth = simul$truth, estimate = estimate), 3)
+```
+
+Each step up changes the average outcome by about the total effect, `r round(simul$truth[["total"]], 2)`, and the estimates are close to the true per-level effects.
+
 #### Many mediators, as in omics data
 
 In omics studies there can be hundreds of candidate mediators, of which only a few truly mediate [@zhang2016]. Here there are 200 candidates, and each is a true mediator with probability 0.05.

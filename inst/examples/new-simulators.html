@@ -798,6 +798,34 @@ round(c(direct = unname(coef(fit)[2]), indirect = unname(a_hat * coef(fit)[3])),
 #&gt;   direct indirect 
 #&gt;    0.967    0.339</code></pre>
 </div>
+<div id="levels-of-exposure" class="section level4">
+<h4>Levels of exposure</h4>
+<p>With ordered levels, such as dose groups, the exposure is 0, 1 or 2,
+and the effects are per level: each step up adds the direct effect, and
+moves each mediator by its <span class="math inline">\(a_j\)</span>.</p>
+<pre class="r"><code>set.seed(4)
+simul &lt;- SimulateMediation(n = 2000, pk = 10, exposure_type = &quot;levels&quot;, n_levels = 3, direct = 0.5)
+table(simul$exposure)
+#&gt; 
+#&gt;   0   1   2 
+#&gt; 667 666 667
+round(tapply(as.numeric(simul$ydata), simul$exposure, mean), 2)
+#&gt;     0     1     2 
+#&gt;  0.02 -0.17 -0.42
+a_hat &lt;- coef(lm(simul$mdata[, 1] ~ simul$exposure + simul$xdata))[2]
+fit &lt;- lm(simul$ydata ~ simul$exposure + simul$mdata + simul$xdata)
+estimate &lt;- c(
+  total = unname(coef(fit)[2] + a_hat * coef(fit)[3]),
+  direct = unname(coef(fit)[2]),
+  indirect = unname(a_hat * coef(fit)[3])
+)
+round(rbind(truth = simul$truth, estimate = estimate), 3)
+#&gt;           total direct indirect
+#&gt; truth    -0.185  0.500   -0.685
+#&gt; estimate -0.223  0.461   -0.684</code></pre>
+<p>Each step up changes the average outcome by about the total effect,
+-0.19, and the estimates are close to the true per-level effects.</p>
+</div>
 <div id="many-mediators-as-in-omics-data" class="section level4">
 <h4>Many mediators, as in omics data</h4>
 <p>In omics studies there can be hundreds of candidate mediators, of
